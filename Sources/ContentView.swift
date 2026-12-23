@@ -5,6 +5,7 @@ import AppKit
 
 struct ContentView: View {
     @EnvironmentObject var store: ProjectStore
+    @ObservedObject var updateManager: UpdateManager
     var onReopenPopover: (() -> Void)? = nil
     var onManualRefresh: (() -> Void)? = nil
     var onEdit: ((Project) -> Void)? = nil
@@ -45,6 +46,8 @@ struct ContentView: View {
                 .foregroundColor(.accentColor)
             Text("ItemRadar")
                 .font(.headline)
+                .fixedSize()
+            versionBadge
             Spacer()
             Button {
                 selectDirectory()
@@ -76,6 +79,68 @@ struct ContentView: View {
             .quickHelp("设置扫描范围")
         }
         .padding(12)
+    }
+
+    private var versionBadge: some View {
+        Button {
+            onCheckUpdate?()
+        } label: {
+            Text(versionBadgeText)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundColor(versionBadgeForeground)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(versionBadgeBackground, in: Capsule())
+                .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .quickHelp(versionBadgeHelp)
+    }
+
+    private var versionBadgeText: String {
+        let base = "v\(AppInfo.currentVersion)"
+        switch updateManager.status {
+        case .upToDate:
+            return "\(base) · 最新"
+        case .updateAvailable:
+            if let latest = updateManager.latestVersion {
+                return "\(base) · 有新版 v\(latest)"
+            }
+            return "\(base) · 有新版"
+        case .checking:
+            return "\(base) · 检查中"
+        case .idle, .failed:
+            return base
+        }
+    }
+
+    private var versionBadgeForeground: Color {
+        switch updateManager.status {
+        case .updateAvailable: return .orange
+        case .upToDate: return .secondary
+        case .checking, .idle, .failed: return Color(nsColor: .tertiaryLabelColor)
+        }
+    }
+
+    private var versionBadgeBackground: Color {
+        switch updateManager.status {
+        case .updateAvailable: return Color.orange.opacity(0.14)
+        default: return Color.primary.opacity(0.06)
+        }
+    }
+
+    private var versionBadgeHelp: String {
+        switch updateManager.status {
+        case .upToDate:
+            return "已是最新版本（点击重查）"
+        case .updateAvailable:
+            let latest = updateManager.latestVersion ?? ""
+            return "有新版本 v\(latest)（点击更新）"
+        case .checking:
+            return "正在检查更新…"
+        case .idle, .failed:
+            return "点击检查是否为最新"
+        }
     }
 
     // MARK: 列表
@@ -129,6 +194,9 @@ struct ContentView: View {
                         ProjectRow(
                             project: project,
                             running: store.isRunning(project),
+                            isExternal: store.isExternal(project),
+                            activePort: store.activePort(for: project),
+                            hasLog: store.hasLog(for: project),
                             starting: store.isStarting(project),
                             stopping: store.isStopping(project),
                             onToggle: {

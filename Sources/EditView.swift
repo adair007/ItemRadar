@@ -74,10 +74,12 @@ struct EditProjectView: View {
                     if let error = validate() {
                         validationError = error
                     } else {
+                        let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let savedURL = trimmedURL.isEmpty ? "" : (URLDetector.normalize(trimmedURL)?.absoluteString ?? trimmedURL)
                         onSave(
                             name.trimmingCharacters(in: .whitespacesAndNewlines),
                             command.trimmingCharacters(in: .whitespacesAndNewlines),
-                            url.trimmingCharacters(in: .whitespacesAndNewlines),
+                            savedURL,
                             openBrowser
                         )
                     }

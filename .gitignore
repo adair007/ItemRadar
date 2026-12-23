@@ -9,3 +9,6 @@ build/
 .swiftpm/
 .xcodebuild/
 DerivedData/
+
+# Local tools
+.workbuddy/

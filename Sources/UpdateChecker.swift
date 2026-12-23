@@ -19,15 +19,24 @@ final class UpdateManager: ObservableObject {
     private let repo = "adair007/ItemRadar"
     private let defaults = UserDefaults.standard
     private let lastCheckKey = "updateLastCheckDate"
+    private let lastCheckUpToDateKey = "updateLastCheckUpToDate"
     private let latestVersionKey = "updateLatestVersion"
     private let releaseURLKey = "updateReleaseURL"
 
     init() {
-        // 恢复缓存：上次检查到新版本后，即使不重新请求也持续显示「有更新」。
-        if let version = defaults.string(forKey: latestVersionKey) {
+        // 恢复缓存：上次检查到新版本后，即使不重新请求也持续显示「有更新」；当天已确认最新也直接显示「最新」。
+        if let version = defaults.string(forKey: latestVersionKey),
+           Self.isNewer(version, than: AppInfo.currentVersion) {
             latestVersion = version
             releaseURL = defaults.string(forKey: releaseURLKey)
             status = .updateAvailable
+        } else {
+            defaults.removeObject(forKey: latestVersionKey)
+            defaults.removeObject(forKey: releaseURLKey)
+            if defaults.string(forKey: lastCheckKey) == Self.dateString(Date()),
+               defaults.bool(forKey: lastCheckUpToDateKey) {
+                status = .upToDate
+            }
         }
     }
 
@@ -53,6 +62,7 @@ final class UpdateManager: ObservableObject {
                 self.defaults.set(Self.dateString(Date()), forKey: self.lastCheckKey)
 
                 guard let remote else {
+                    self.defaults.set(false, forKey: self.lastCheckUpToDateKey)
                     self.status = .failed
                     completion?(.failed)
                     return
@@ -62,12 +72,14 @@ final class UpdateManager: ObservableObject {
                     self.releaseURL = "https://github.com/\(self.repo)/releases/tag/v\(remote)"
                     self.defaults.set(remote, forKey: self.latestVersionKey)
                     self.defaults.set(self.releaseURL, forKey: self.releaseURLKey)
+                    self.defaults.set(false, forKey: self.lastCheckUpToDateKey)
                     self.status = .updateAvailable
                 } else {
                     self.latestVersion = nil
                     self.releaseURL = nil
                     self.defaults.removeObject(forKey: self.latestVersionKey)
                     self.defaults.removeObject(forKey: self.releaseURLKey)
+                    self.defaults.set(true, forKey: self.lastCheckUpToDateKey)
                     self.status = .upToDate
                 }
                 completion?(self.status)

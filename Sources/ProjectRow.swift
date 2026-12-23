@@ -6,6 +6,9 @@ import AppKit
 struct ProjectRow: View {
     let project: Project
     let running: Bool
+    let isExternal: Bool
+    let activePort: Int?
+    let hasLog: Bool
     let starting: Bool
     let stopping: Bool
     let onToggle: () -> Void
@@ -31,10 +34,16 @@ struct ProjectRow: View {
                         Text(project.name)
                             .font(.system(size: 13, weight: .medium))
                             .lineLimit(1)
+                        if project.hasWebUI {
+                            Image(systemName: "globe")
+                                .font(.system(size: 10))
+                                .foregroundColor(.secondary)
+                                .help("支持 Web 端自动打开")
+                        }
                         if running {
-                            Text("运行中")
+                            Text(isExternal ? "外部运行" : "运行中")
                                 .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.green)
+                                .foregroundColor(isExternal ? .teal : .green)
                         }
                     }
                     Text(project.path)
@@ -48,10 +57,24 @@ struct ProjectRow: View {
 
                 if running {
                     Button(action: onOpenBrowser) {
-                        Image(systemName: "globe")
+                        HStack(spacing: 3) {
+                            Image(systemName: "globe")
+                                .font(.system(size: 11))
+                            if let port = activePort {
+                                Text(":\(port)")
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            }
+                        }
+                        .padding(.horizontal, activePort != nil ? 6 : 2)
+                        .padding(.vertical, 3)
+                        .background(
+                            activePort != nil ? Color.accentColor.opacity(0.12) : Color.clear,
+                            in: Capsule()
+                        )
+                        .foregroundColor(.accentColor)
                     }
                     .buttonStyle(.borderless)
-                    .help("在浏览器打开")
+                    .help(activePort.map { "在浏览器打开 : \($0)" } ?? "在浏览器打开")
                 }
 
                 Button(action: onToggle) {
@@ -95,8 +118,10 @@ struct ProjectRow: View {
         .cornerRadius(8)
         .contextMenu {
             Button("在 Finder 中显示", action: onReveal)
-            if running {
+            if running || hasLog {
                 Button("打开日志", action: onOpenLog)
+            }
+            if running {
                 Button("在浏览器打开", action: onOpenBrowser)
             }
             Divider()

@@ -5,6 +5,8 @@ struct RunningInfo: Codable {
     var pid: Int32
     var logFile: String
     var startedAt: Date
+    /// 启动前预分配给 Web 端的端口；非 Web 项目或未注入时为 nil。
+    var port: Int? = nil
 }
 
 /// 负责服务的启动 / 停止 / 状态跟踪与持久化。
@@ -37,12 +39,13 @@ final class ProcessManager {
     }
 
     func isAlive(pid: Int32) -> Bool {
+        ProcessRunner.reapExitedChildren()
         if kill(pid, 0) == 0 { return true }
         return kill(-pid, 0) == 0
     }
 
     @discardableResult
-    func start(path: String, command: String) throws -> RunningInfo {
+    func start(path: String, command: String, env: [String: String] = [:], port: Int? = nil) throws -> RunningInfo {
         if let existing = running[path], isAlive(pid: existing.pid) {
             return existing
         }
@@ -50,8 +53,8 @@ final class ProcessManager {
         let logFile = logsDir
             .appendingPathComponent("\(base)-\(UUID().uuidString.prefix(6)).log")
             .path
-        let pid = try spawn(command: command, cwd: path, logFile: logFile)
-        let info = RunningInfo(pid: pid, logFile: logFile, startedAt: Date())
+        let pid = try spawn(command: command, cwd: path, logFile: logFile, env: env)
+        let info = RunningInfo(pid: pid, logFile: logFile, startedAt: Date(), port: port)
         running[path] = info
         saveState()
         return info
@@ -63,16 +66,26 @@ final class ProcessManager {
         terminate(pid: info.pid)
     }
 
+    /// 进程已自行退出时清理持久化的运行记录，避免 state.json 残留失效记录。
+    func markExited(path: String) {
+        guard running.removeValue(forKey: path) != nil else { return }
+        saveState()
+    }
+
     /// 优雅停止整棵进程树：先 SIGTERM，3 秒后仍存活则 SIGKILL。
-    /// 不仅杀进程组，还要杀所有后代——因为 turbo 等工具会把子进程放到独立进程组。
+    /// 同时向 pid 本身、进程组 -pid 以及跨进程组的所有后代发信号（兼容外部启动的进程）。
     func terminate(pid: Int32) {
-        let descendants = allDescendants(of: pid)
+        let descendants = ProcessRunner.descendantPIDs(of: pid)
+        kill(pid, SIGTERM)
         kill(-pid, SIGTERM)
         for d in descendants {
             kill(d, SIGTERM)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self else { return }
+            if kill(pid, 0) == 0 {
+                kill(pid, SIGKILL)
+            }
             kill(-pid, SIGKILL)
             for d in descendants where self.isAlive(pid: d) {
                 kill(d, SIGKILL)
@@ -80,31 +93,9 @@ final class ProcessManager {
         }
     }
 
-    /// 找出 pid 的所有后代进程（递归，跨进程组）。
-    private func allDescendants(of pid: Int32) -> [Int32] {
-        guard let output = ProcessRunner.run("/bin/ps", ["-eo", "pid=,ppid="]) else { return [] }
-        var childrenMap: [Int32: [Int32]] = [:]
-        for line in output.split(separator: "\n") {
-            let parts = line.split(whereSeparator: { $0.isWhitespace }).compactMap { Int32($0) }
-            guard parts.count >= 2 else { continue }
-            childrenMap[parts[1], default: []].append(parts[0])
-        }
-        var result: [Int32] = []
-        var queue: [Int32] = [pid]
-        while let current = queue.first {
-            queue.removeFirst()
-            guard let children = childrenMap[current] else { continue }
-            for child in children {
-                result.append(child)
-                queue.append(child)
-            }
-        }
-        return result
-    }
-
     // MARK: - posix_spawn
 
-    private func spawn(command: String, cwd: String, logFile: String) throws -> Int32 {
+    private func spawn(command: String, cwd: String, logFile: String, env: [String: String] = [:]) throws -> Int32 {
         var pid: pid_t = 0
         var fileActions: posix_spawn_file_actions_t?
         var attrs: posix_spawnattr_t?
@@ -137,7 +128,22 @@ final class ProcessManager {
             [shell, "-l", "-c", command].map { $0.withCString { strdup($0) } } + [nil]
         defer { argv.forEach { $0.map { free($0) } } }
 
-        let status = posix_spawn(&pid, shell, &fileActions, &attrs, argv, nil)
+        // 追加环境变量（如 PORT / HOST）：在继承环境之上覆盖，PATH 等仍由登录 shell 补齐。
+        var envp: [UnsafeMutablePointer<CChar>?] = []
+        if !env.isEmpty {
+            var environment = ProcessInfo.processInfo.environment
+            for (key, value) in env { environment[key] = value }
+            envp = environment.map { strdup("\($0.key)=\($0.value)") }
+            envp.append(nil)
+        }
+        defer { envp.forEach { $0.map { free($0) } } }
+
+        let status: Int32
+        if envp.isEmpty {
+            status = posix_spawn(&pid, shell, &fileActions, &attrs, argv, nil)
+        } else {
+            status = posix_spawn(&pid, shell, &fileActions, &attrs, argv, envp)
+        }
         guard status == 0 else {
             throw NSError(
                 domain: "ItemRadar.ProcessManager",

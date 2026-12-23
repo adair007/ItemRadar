@@ -5,10 +5,23 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
-### 待定
+## [1.2.0] - 2026-12-23
 
-- （占位，后续新功能可写在这里）
+### Added
+
+- 启动前智能端口规划：支持 Vite / Next / CRA / Vue CLI / Astro / Nuxt / Angular / SvelteKit / VitePress / Docusaurus / Parcel / Wrangler / Storybook / Django / Flask / Uvicorn / FastAPI / Streamlit / PHP / Rails / Python `http.server`、读取 `*PORT` 环境变量的自定义脚本，以及 Docker Compose `${VAR:-PORT}` 端口冲突自动避让。
+- 项目 Web 能力识别（`hasWebUI`）与运行端口胶囊展示：区分 Web 服务与桌面应用（Electron / Tauri），并在面板直接显示当前监听端口。
+- 异步后台扫描与 `scan-cache.json` 秒开缓存，支持 Monorepo 空壳根目录递归发现子应用，以及 `~/code`、`~/github`、`~/Projects` 等常见开发目录深度发现。
+- 服务启动崩溃后自动提取日志关键报错摘要，且右键菜单保留「打开日志」入口便于排查。
+- `ItemRadar --plan <项目>` 命令行调试入口与 `Tests/run-tests.sh` 自动化测试套件。
+
+### Changed
+
+- 跨进程组（`turbo` / `concurrently` / `uvicorn --reload` 等）进程树探测与查杀，回收僵尸子进程防止状态误判。
+- Docker Compose 项目点击「停止」时同步执行 `docker compose stop`，避免 `restart: unless-stopped` 容器滞留占端口。
+- `pidMatchesProject` 优先按进程真实工作目录（`lsof -d cwd`）精确匹配并排除通用解释器词，防止误认或错杀其他项目。
+- HTTP 就绪探测：等待代理/冷启动摆脱 502/503 后再打开浏览器；自动识别 FastAPI `/docs` 并保留路径打开；自动剥离日志中的 ANSI 颜色转义码。
+- `RunningInfo` 增加 `port` 字段（可选，兼容旧状态文件）。
 
 ## [1.1.0] - 2026-08-17
 

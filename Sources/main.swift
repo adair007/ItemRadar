@@ -22,22 +22,25 @@ if let idx = args.firstIndex(of: "--test-url"), idx + 1 < args.count {
     )
     do {
         let info = try pm.start(path: tmp.path, command: command)
-        let semaphore = DispatchSemaphore(value: 0)
+        var done = false
         var detectedURL: URL?
         URLDetector.detect(manualURL: nil, logFile: info.logFile, pid: info.pid, timeout: 8) { url in
             detectedURL = url
-            semaphore.signal()
+            done = true
         }
-        semaphore.wait()
+        while !done {
+            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        }
         print("DETECTED: \(detectedURL?.absoluteString ?? "(none)")")
         pm.stop(path: tmp.path)
+        usleep(100_000)
     } catch {
         print("测试失败: \(error.localizedDescription)")
     }
     exit(0)
 }
 
-if args.contains("--scan") || args.contains("--start") || args.contains("--stop") || args.contains("--status") {
+if args.contains("--scan") || args.contains("--start") || args.contains("--stop") || args.contains("--status") || args.contains("--plan") {
     let configManager = ConfigManager()
     let config = configManager.load()
     let projects = ProjectScanner.scan(config: config, expandTilde: configManager.expandTilde)
@@ -45,7 +48,8 @@ if args.contains("--scan") || args.contains("--start") || args.contains("--stop"
     if args.contains("--scan") {
         for project in projects {
             let cmd = project.command ?? "-"
-            print("\(project.name)\t\(project.path)\t\(cmd)")
+            let kind = project.hasWebUI ? "web" : "app"
+            print("\(project.name)\t\(project.path)\t\(cmd)\t\(kind)")
         }
         exit(0)
     }
@@ -55,6 +59,34 @@ if args.contains("--scan") || args.contains("--start") || args.contains("--stop"
         stateURL: dir.appendingPathComponent("state.json"),
         logsDir: dir.appendingPathComponent("logs")
     )
+
+    // 仅打印端口规划结果，不真正启动（用于排查「启动后打开哪个地址」）。
+    if let planIdx = args.firstIndex(of: "--plan"), planIdx + 1 < args.count {
+        let target = args[planIdx + 1]
+        let matched = projects.filter { $0.id == target || $0.name == target }
+        guard let project = matched.first else {
+            print("未找到项目「\(target)」")
+            exit(1)
+        }
+        guard let command = project.command else {
+            print("\(project.name)\t无可用启动命令")
+            exit(1)
+        }
+        let occupied = Set(URLDetector.allListeningPorts().keys)
+        if let plan = WebLauncher.plan(path: project.id, command: command, preferredURL: project.url, occupied: occupied) {
+            print("项目：\(project.name)")
+            print("原命令：\(command)")
+            print("新命令：\(plan.command)")
+            print("端口：\(plan.port)")
+            print("环境：\(plan.env.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: " "))")
+            print("地址：\(plan.url.absoluteString)")
+        } else {
+            print("项目：\(project.name)")
+            print("命令：\(command)")
+            print("不注入端口（多进程编排或非注入式服务），启动后按日志/进程树/HTTP 探测地址")
+        }
+        exit(0)
+    }
 
     let actionFlag: String
     if args.contains("--start")  { actionFlag = "--start" }
@@ -85,8 +117,23 @@ if args.contains("--scan") || args.contains("--start") || args.contains("--stop"
                 continue
             }
             do {
-                let info = try pm.start(path: project.id, command: command)
-                print("\(project.name)\t已启动 (PID \(info.pid))")
+                let plan = WebLauncher.plan(
+                    path: project.id,
+                    command: command,
+                    preferredURL: project.url,
+                    occupied: Set(URLDetector.allListeningPorts().keys)
+                )
+                let info = try pm.start(
+                    path: project.id,
+                    command: plan?.command ?? command,
+                    env: plan?.env ?? ["BROWSER": "none", "NO_AUTO_OPEN": "1"],
+                    port: plan?.port
+                )
+                if let port = info.port {
+                    print("\(project.name)\t已启动 (PID \(info.pid), 端口 \(port) → \(plan?.url.absoluteString ?? "http://localhost:\(port)"))")
+                } else {
+                    print("\(project.name)\t已启动 (PID \(info.pid))")
+                }
             } catch {
                 print("\(project.name)\t启动失败: \(error.localizedDescription)")
             }
@@ -142,15 +189,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     /// 构建面板的 SwiftUI 根视图。
     private func makeContentView() -> some View {
-        ContentView(onReopenPopover: { [weak self] in
-            self?.showPopover()
-        }, onManualRefresh: { [weak self] in
-            self?.store.refresh()
-        }, onEdit: { [weak self] project in
-            self?.openEditor(project: project)
-        }, onCheckUpdate: { [weak self] in
-            self?.manualCheckUpdate()
-        }).environmentObject(store)
+        ContentView(
+            updateManager: updateManager,
+            onReopenPopover: { [weak self] in
+                self?.showPopover()
+            }, onManualRefresh: { [weak self] in
+                self?.store.refresh()
+            }, onEdit: { [weak self] project in
+                self?.openEditor(project: project)
+            }, onCheckUpdate: { [weak self] in
+                self?.manualCheckUpdate()
+            }
+        ).environmentObject(store)
     }
 
     // MARK: - 更新检查
