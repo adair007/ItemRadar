@@ -7,197 +7,175 @@
 ![platform](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey)
 ![stars](https://img.shields.io/github/stars/adair007/ItemRadar)
 
-A macOS menu bar app that discovers and manages local services (projects without a desktop client) — scan, one-click start/stop, and auto-open the web UI in your browser.
+**A tiny Mac menu bar app for people who download GitHub projects and never remember how to start or stop them.**
 
-> The list only shows **startable** projects: a project appears only when its start command can be resolved. Projects whose command can't be resolved won't show up in the list (you must add a `command` manually to include them).
+Most open-source projects don't ship a desktop app. You have to open Terminal, remember the folder, type the right command, figure out the port, and kill the process later. ItemRadar turns all of that into a single menu bar popup:
 
-## Lightweight and power-efficient
-
-ItemRadar is designed as a zero-distraction menu bar resident with deliberately minimal resource usage:
-
-- **Near-zero CPU at idle**: no background polling; everything is event-driven (FSEvents watches the config file, timers fire on demand).
-- **Opening the panel doesn't rescan**: clicking the menu bar icon only opens the panel — no file scan or port probe is triggered. A rescan happens only when you click "Refresh", add a new folder, or change the config.
-- **No busy-wait threads**: after starting a service, web-URL detection is driven by a `DispatchSourceTimer` with incremental log parsing, and port waiting uses a 1-second interval — no long-held threads.
-- **Batched system calls**: running-state detection pulls all listening ports in a single `lsof` call (rather than per-port queries), with a 5-second debounce.
-- **Near-zero GPU usage**: pure native SwiftUI/AppKit — no animations, no WebView, no custom drawing.
-
-> For lists of up to 50 projects, CPU and power draw at idle are effectively zero.
-
-## Quick start
-
-### 1. Install
-
-Requires macOS 13 Ventura or later and the Xcode command-line tools (`xcode-select --install`). Universal builds support both Apple Silicon (arm64) and Intel (x86_64) Macs. The app is currently ad-hoc signed; on first launch, macOS may require approval in System Settings → Privacy & Security.
-
-```sh
-cd ~/Documents/deepseek/ProjectBar      # source directory
-./build.sh                               # builds build/ItemRadar.app
-cp -R build/ItemRadar.app ~/Applications/   # install to ~/Applications
-open ~/Applications/ItemRadar.app        # launch
-```
-
-> After launch it appears in the **menu bar** (top-right corner, as a radar icon) and also in the **Dock**.
-> After quitting, click the **Dock icon** or press `Command + Space` and search for `ItemRadar` to reopen it.
-
-### 2. Open the panel
-
-Click the **menu bar icon** → the ItemRadar panel pops up.
-
-### 3. View your projects
-
-The panel lists all **discovered startable projects**, each showing its **name · path · start command**.
-To rescan, click the 🔄 **"Refresh"** button (top-right), or use 📁 **"Get from folder"** to add a new folder.
-
-### 4. One-click start / stop
-
-- Click the blue **"Start"** button on a project's right → the service starts; if it serves a web page, it **opens automatically in your default browser**.
-- Running projects show a green "Running" status plus a red **"Stop"** button; click "Stop" to shut the service down.
-
-### 5. Not finding a project?
-
-- Click 📁 **"Get from folder"** (top-right) → pick the project's folder and rescan.
-- Or click **"Add manually"** at the bottom → fill in the "Project location" and "Start command" ("Auto-detect" fills it in for you), then save.
-
-### 6. Settings
-
-Click ⚙ **"Settings"** (top-right) to: add/remove scan folders, toggle "Also scan home top level", and toggle "**Launch at login**".
-
-### FAQ
-
-| Problem | What to do |
-|---|---|
-| Nothing happens when I click Start | Check whether the button turned red "Stop" + green "Running"; failures show a red banner at the top |
-| It opens the wrong page | Right-click the project → "Edit web URL…" and set the correct URL |
-| I don't want the browser to auto-open | Right-click the project → turn off "Auto-open browser" |
-| A project shouldn't be listed | Right-click the project → "Remove from list" |
+- **Finds your projects automatically**: scans common folders on your Mac and lists what can be started.
+- **One-click Start / Stop**: starts the project when you click **Start**, and cleanly stops its whole process tree (including Docker Compose containers) when you click **Stop**.
+- **Opens the web page for you**: if the project has a web UI, ItemRadar picks a free port, waits until the page actually responds, and opens your browser automatically—no more guessing `localhost:3000` vs `5173`.
 
 ---
 
-## Features
+## Quick Start (3 steps)
 
-- Menu bar icon: radar symbol
-- Click the icon to open the panel: project list (name / path / start command) plus a "Start / Stop" button for each item
-- After starting, **auto-detects the web URL and opens it in the browser** (see "Auto-open browser" below)
-- 📁 **"Get from folder"** (top-right): opens a folder picker and scans it for startable projects
-- ⚙ **"Settings"** (top-right): configure the scan scope (which folders get scanned) and toggle launch-at-login
-- **"Add manually"** at the bottom: add a service by hand (for services the scanner can't detect, such as global CLI tools / injected runtimes); validates "path exists, command is usable, web URL format" as you fill it in
-- The list supports **drag-to-reorder** (order is remembered)
-- Right-click a project row:
-  - "Show in Finder", "Open logs", "Open in browser"
-  - "Edit start command…", "Edit web URL…", "Copy start command"
-  - "Auto-open browser" toggle (per project)
-  - "Remove from list"
+### Option 1: Download the app (recommended)
 
-## Installed locations
+1. Grab the latest `ItemRadar-v1.2.0.zip` from [Releases](https://github.com/adair007/ItemRadar/releases/latest) (Universal build for Apple Silicon & Intel, requires macOS 13+).
+2. Unzip it and move `ItemRadar.app` into `~/Applications`.
+3. Double-click to launch.
 
-- App: `~/Applications/ItemRadar.app`
-- Source / repo: https://github.com/adair007/ItemRadar
-- Config: `~/.projectbar/config.json`
-- Runtime state: `~/.projectbar/state.json`
-- Service logs: `~/.projectbar/logs/`
+> If macOS warns on first launch, that's only because the app is ad-hoc signed (not notarized with a paid Apple Developer account). Go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
-## Default scan scope
+### Option 2: Build from source
 
-- `~/Documents`, `~/Downloads`, `~/Desktop` (depth 3)
-- Also scans the home directory top level (depth 1, covering `~/code`, `~/github`, etc.)
+Requires Xcode Command Line Tools (`xcode-select --install`):
 
-> ⚠️ The scanner only recognizes "project directories" (those containing characteristic files such as `package.json` / Python / Docker).
-> Services that are "not directory projects" — like **global CLI tools** (`dsh`, `astrbot`) or **injected runtimes** (NapCat injected into QQ) — can't be detected by the scanner. Use "Add manually" at the bottom and fill in the start command and web URL.
-
-## Auto-open browser
-
-After clicking "Start", the app probes the service's web URL in the following order and opens it automatically:
-
-1. The project has a manually configured `url` → use it directly.
-2. Parse `http(s)://localhost:port`-style addresses from the start logs (waits up to ~10 seconds).
-3. Use `lsof` to find the TCP ports the service's process tree is listening on → `http://localhost:port`.
-4. If nothing is found → start only, don't open a browser, and show "No web URL detected".
-
-> Bind addresses like `0.0.0.0` / `::` are automatically rewritten to `localhost`. Running projects also have an "Open in browser" button as a fallback.
-
-## Config file `~/.projectbar/config.json`
-
-```json
-{
-  "roots": ["~/Documents", "~/Downloads", "~/Desktop"],
-  "scanDepth": 3,
-  "scanHomeTopLevel": true,
-  "projects": [
-    {
-      "name": "optional display name",
-      "path": "~/path/to/project",
-      "command": "optional, overrides the start command",
-      "url": "optional, web URL, e.g. http://localhost:3000",
-      "openBrowser": true,
-      "enabled": true
-    }
-  ]
-}
+```sh
+git clone https://github.com/adair007/ItemRadar.git
+cd ItemRadar
+./build.sh
+cp -R build/ItemRadar.app ~/Applications/
+open ~/Applications/ItemRadar.app
 ```
 
-Fields:
+---
 
-| Field | Meaning |
+## How to Use
+
+After launch, click the icon in the **top-right menu bar** to open your project list.
+
+### 1. Automatic project discovery
+
+ItemRadar scans in the background and remembers the list locally so it opens instantly next time. By default it checks:
+- `~/Documents`, `~/Downloads`, and `~/Desktop` (up to 3 levels deep)
+- Your home folder top level, plus common code folders like `~/code`, `~/github`, `~/Projects`, `~/workspace`, and `~/dev`
+
+If your projects live somewhere else:
+- Click the 📁 **folder icon** (top-right) to add that folder.
+- Click the 🔄 **refresh icon** whenever you clone new repos.
+
+### 2. One-click Start & Stop
+
+- Click blue **Start**:
+  - The dot turns green (**Running**). If the project has a web UI, you'll see its port (like `:5173`) and your browser will open automatically.
+  - If you already started a project manually in Terminal on its configured port, ItemRadar can detect it too and label it as running externally.
+- Click red **Stop**:
+  - Stops the app and any child processes it spawned. For Docker Compose projects, it also runs `docker compose stop` so background containers don't linger and hold ports.
+  - Quitting ItemRadar itself does **not** kill running services—they keep working, and ItemRadar picks them back up next time you open it.
+
+### 3. What if a project crashes?
+
+- If a service exits within 3 seconds of starting, a red banner appears at the top with the most relevant error line from the log.
+- **Right-click → Open logs** lets you read the full output—even after the process has already exited.
+
+### 4. Right-click menu
+
+Right-click any project row to:
+- **Show in Finder**: jump straight to the folder
+- **Open logs**: inspect stdout/stderr output
+- **Open in browser**: reopen the web page anytime
+- **Edit…**: change the display name, start command, fixed URL, or auto-open toggle (saved permanently)
+- **Copy start command**: grab the command for Terminal
+- **Remove from list**: hide a project without deleting any files
+
+### 5. Can't find a project?
+
+ItemRadar only lists projects where it can figure out how to start them. Global CLI tools (like `astrbot` or `dsh`), injected runtimes, or unusual setups won't show up automatically.
+
+Click **Add manually** at the bottom, pick the folder, enter the start command (you can click **Auto-detect** first to let it guess), and save.
+
+### 6. Settings
+
+Click ⚙ **Settings** (top-right) to add/remove scan folders, toggle scanning the home/code folders, and turn **Launch at login** on or off.
+
+---
+
+## How Automatic Browser Opening Works
+
+To avoid port conflicts and blank error pages, ItemRadar uses two layers:
+
+1. **Picks a free port before starting**  
+   For common web frameworks (Vite, Next.js, Vue CLI, Nuxt, Astro, Angular, SvelteKit, CRA, Django, Flask, FastAPI, Uvicorn, Streamlit, PHP, Rails, Python `http.server`), custom scripts that read `PORT` / `*PORT` env vars, and Docker Compose files using `${VAR:-PORT}`, it finds an unused port and injects it automatically.
+
+2. **Detects the real web port after starting**  
+   For multi-process launchers (`concurrently`, `turbo`, custom `start.sh`) where flags shouldn't be forced, it watches for up to 30 seconds:
+   - Reads URLs from the startup log (ANSI color codes stripped)
+   - Checks every listening port in the entire process tree (even detached child processes) plus Docker Compose published ports
+   - Sends a lightweight HTTP check to skip `502`/`503` warm-up pages and ignore database/debug ports; if a service returns 404 on `/` but HTML on `/docs` (like FastAPI), it opens `/docs` directly.
+
+> Tip: if a project starts two web UIs at once or uses a custom subpath like `/webui`, right-click → **Edit…** and set the **Web URL** once so it always opens the exact page you want.
+
+---
+
+## How It Guesses the Start Command
+
+Manual settings always win. Otherwise ItemRadar checks in this order:
+
+1. **Node.js (`package.json`)**: detects `pnpm` / `yarn` / `bun` / `npm`, scores available scripts (skipping `build`/`test`/`lint`/`tsc --watch`), and peeks at the entry file so web servers beat CLI scripts.
+2. **Docker Compose** (`docker-compose.yml` / `compose.yml`): `docker compose up`.
+3. **Python** (prefers `.venv` / `venv` inside the project): `manage.py runserver`, `streamlit_app.py`, `server.py`, `app.py`, `main.py`.
+4. **Other languages**: Rust (`cargo run`), Go (`go run .`), PHP (`php -S`), .NET (`dotnet run`), Rails (`bundle exec rails server`).
+5. **`start.sh`**: used if it clearly launches a web server.
+6. **Static HTML sites**: in a repo (`.git` or `package.json`) with `index.html`, `web/index.html`, or `public/index.html`, starts Python's built-in HTTP server.
+7. **Monorepos**: if the root folder has no startable command, it keeps looking inside subfolders (like `apps/web`).
+
+---
+
+## Quick FAQ
+
+| Issue | What to do |
 |---|---|
-| `roots` | List of project root directories to scan (supports `~`). |
-| `scanDepth` | Scan depth: 1 = only the direct children of each root. |
-| `scanHomeTopLevel` | Whether to also scan the home directory top level (depth 1); defaults to `true`. |
-| `projects` | Manual project list; also the "override / exclude" mechanism. |
+| Clicking Start shows a red error | Read the error line in the banner or right-click → **Open logs**; usually dependencies aren't installed yet (e.g. `npm install`) |
+| Wrong page or blank tab opens | Right-click → **Edit…** and set the Web URL; turn off **Auto-open browser** if you don't want it |
+| Cold start took longer than 30s | Once it finishes starting, click the globe icon (🌐) on the row to open it |
+| Name shows up as `web` or `front` | Right-click → **Edit…** to rename it |
+| Project shouldn't be listed | Right-click → **Remove from list** (your files stay untouched) |
+| Does it install dependencies? | **No.** ItemRadar never runs `npm install`, `pip install`, or `docker pull` behind your back—install dependencies once yourself first |
 
-Each entry in `projects`:
+---
 
-| Field | Meaning |
-|---|---|
-| `name` | Display name (defaults to the directory name). |
-| `path` | Absolute project path (supports `~`). |
-| `command` | Manually specified start command; if empty, it's inferred automatically (if it can't be inferred, the project isn't shown). |
-| `url` | Web URL; used to open the browser after start. |
-| `openBrowser` | Whether to auto-open the browser; defaults to `true`. |
-| `enabled` | `false` excludes the project (not shown, and also prevents auto-scan from matching it). |
+## Lightweight & Local
 
-### Start-command inference rules
+- Native SwiftUI/AppKit app—no bundled browser engine, no heavy background polling.
+- Practically zero CPU/memory while sitting idle in the menu bar.
+- Everything stays local in `~/.projectbar/`.
 
-1. `package.json` with a `dev` / `start` / `serve` script → uses the corresponding script (package manager resolved by `pnpm-lock.yaml`→pnpm, `yarn.lock`→yarn, `bun`→bun, otherwise npm).
-2. `docker-compose.yml` etc. → `docker compose up`.
-3. `manage.py` → `python3 manage.py runserver`; `app.py` / `main.py` → `python3 <file>`.
-4. `Cargo.toml` → `cargo run`; `go.mod` → `go run .`.
-5. `index.php` → `php -S localhost:8000`; `*.csproj` / `*.sln` → `dotnet run`.
-6. `Gemfile` + Rails markers (`bin/rails` or `config/routes.rb`) → `bundle exec rails server`.
-7. None of the above → the project **won't appear in the list**; add a `command` under `projects` to include it.
+---
 
-> Tip: the app auto-refreshes when the config file is saved — no restart needed. For projects that need a venv (e.g. ComfyUI), write the full command in `command`, for example `./venv/bin/python main.py`.
+## Advanced (Optional)
 
-## Command-line usage (optional)
+### Files & folders
+
+- App: `~/Applications/ItemRadar.app`
+- Config: `~/.projectbar/config.json` (auto-reloads on save)
+- State & cache: `~/.projectbar/state.json`, `~/.projectbar/scan-cache.json`
+- Logs: `~/.projectbar/logs/`
+
+### Command-line mode
 
 ```sh
 BIN=~/Applications/ItemRadar.app/Contents/MacOS/ItemRadar
-"$BIN" --scan                 # list discovered projects
-"$BIN" --start <path or name> # start
-"$BIN" --stop  <path or name> # stop
-"$BIN" --status <path or name># show running status
-"$BIN" --test-url "<command>" # self-test: probe the web URL a command starts
+"$BIN" --scan                   # list discovered projects, commands, and web capability
+"$BIN" --plan <name-or-path>    # preview port allocation without starting
+"$BIN" --start <name-or-path>   # start
+"$BIN" --stop <name-or-path>    # stop
+"$BIN" --status <name-or-path>  # check status
+"$BIN" --test-url "<command>"   # test URL detection for a command
 ```
 
-## Rebuild
+### Uninstall
 
 ```sh
-cd ~/Documents/deepseek/ProjectBar
-./build.sh
-cp -R build/ItemRadar.app ~/Applications/ && codesign --force --deep --sign - ~/Applications/ItemRadar.app
-```
-
-## Uninstall
-
-```sh
-launchctl unload ~/Library/LaunchAgents/local.itemradar.plist
+launchctl unload ~/Library/LaunchAgents/local.itemradar.plist 2>/dev/null || true
 rm -f ~/Library/LaunchAgents/local.itemradar.plist
 rm -rf ~/Applications/ItemRadar.app
-# rm -rf ~/.projectbar   # also removes config and logs
+# Uncomment to also remove config and logs:
+# rm -rf ~/.projectbar
 ```
 
-## Notes and limitations
+### Tests
 
-- Only services **started by this app** are tracked; services started manually in a terminal won't show as running.
-- Quitting the menu bar app doesn't kill the services it started; they keep running, and the app re-detects their status the next time it opens.
-- "Stop" sends SIGTERM, then SIGKILL if still alive after 3 seconds, tearing down the entire process tree.
-- If a process exits abnormally within 3 seconds of starting (likely a bad command), it reports "Exited abnormally".
+```sh
+./Tests/run-tests.sh
+```
